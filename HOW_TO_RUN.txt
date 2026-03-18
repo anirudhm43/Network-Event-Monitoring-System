@@ -1,0 +1,128 @@
+=====================================================================
+  Network Event Monitoring System — HOW TO RUN
+=====================================================================
+
+STEP 1: BUILD
+-------------
+Open a terminal in the project folder and run:
+
+    cd /home/akulkrishna/Downloads/CN/cnproject
+    make
+
+This compiles two binaries:
+    bin/server   ← the central monitoring server
+    bin/client   ← the node agent (run multiple times)
+
+To rebuild from scratch:
+    make clean && make
+
+
+---------------------------------------------------------------------
+
+STEP 2: OPEN 4 TERMINALS
+--------------------------
+Open 4 separate terminal windows/tabs.
+In EVERY terminal, first go to the project folder:
+
+    cd /home/akulkrishna/Downloads/CN/cnproject
+
+
+---------------------------------------------------------------------
+
+STEP 3: START THE SERVER  (Terminal 1)
+----------------------------------------
+Run this FIRST, before starting any clients:
+
+    ./bin/server 9090
+
+You will see:
+    [server] Bound to UDP port 9090 – waiting for events...
+
+Once clients connect, the screen will refresh live showing:
+  - Active nodes table  (Received / Missing / LastSeq per node)
+  - Scrolling event log (timestamp | node | event type | severity)
+
+
+---------------------------------------------------------------------
+
+STEP 4: START NODE A  (Terminal 2)
+------------------------------------
+    ./bin/client 127.0.0.1 9090 nodeA
+
+Each line printed is one of:
+    SENT           → event successfully sent to server
+    FILTERED       → duplicate event suppressed (edge filtering)
+    SIMULATED LOSS → packet randomly dropped (10% chance, models UDP loss)
+
+
+---------------------------------------------------------------------
+
+STEP 5: START NODE B  (Terminal 3)
+------------------------------------
+    ./bin/client 127.0.0.1 9090 nodeB
+
+
+---------------------------------------------------------------------
+
+STEP 6: START NODE C  (Terminal 4)
+------------------------------------
+    ./bin/client 127.0.0.1 9090 nodeC
+
+
+---------------------------------------------------------------------
+
+STEP 7: WATCH THE SERVER DASHBOARD
+-------------------------------------
+Switch back to Terminal 1.  The dashboard refreshes on every event:
+
+    ╔══════════════════════════════════════════════════════════╗
+    ║      Network Event Monitoring Server  (UDP / POSIX)      ║
+    ╚══════════════════════════════════════════════════════════╝
+
+     Active nodes: 3
+
+     Node            Received    Missing     LastSeq
+     ------------------------------------------------------
+     nodeA           12          1           13
+     nodeB           10          0           11
+     nodeC           11          2           13
+
+     Recent Events (last 128):
+     ------------------------------------------------------
+     16:40:01 | seq=1  | nodeA  | LINK_FAILURE | sev=3 | Link failure detected
+     16:40:01 | seq=1  | nodeB  | PACKET_LOSS  | sev=2 | Packet loss alert
+     ...
+
+  - Missing > 0 means the server detected dropped UDP packets via seq gaps.
+  - Events from all 3 nodes appear interleaved in the log.
+
+
+---------------------------------------------------------------------
+
+STEP 8: STOP EVERYTHING
+-------------------------
+Press  Ctrl+C  in each terminal (clients first, then server).
+
+Or to kill everything at once from any terminal:
+    pkill -f "bin/server"; pkill -f "bin/client"
+
+
+---------------------------------------------------------------------
+
+TROUBLESHOOTING
+----------------
+Problem : "./bin/server: bind: Address already in use"
+Fix     : A previous server is still running. Kill it:
+              pkill -f "bin/server"
+          Then restart ./bin/server 9090
+
+Problem : "make: Nothing to be done for 'all'"
+Fix     : Run  make clean && make  to force a full rebuild.
+
+Problem : Client terminal shows nothing / exits immediately
+Fix     : Make sure you typed  ./bin/client  (with ./) not  /bin/client
+
+Problem : Server shows no events even after clients start
+Fix     : Confirm server started BEFORE clients, and both use port 9090.
+
+=====================================================================
