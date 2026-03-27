@@ -1,128 +1,184 @@
 =====================================================================
   Network Event Monitoring System — HOW TO RUN
+  (Real event detection + cross-network / different WiFi support)
 =====================================================================
 
 STEP 1: BUILD
 -------------
-Open a terminal in the project folder and run:
-
-    cd /home/akulkrishna/Downloads/CN/cnproject
-    make
-
-This compiles two binaries:
-    bin/server   ← the central monitoring server
-    bin/client   ← the node agent (run multiple times)
-
-To rebuild from scratch:
+    cd /path/to/cnproject
     make clean && make
 
-
----------------------------------------------------------------------
-
-STEP 2: OPEN 4 TERMINALS
---------------------------
-Open 4 separate terminal windows/tabs.
-In EVERY terminal, first go to the project folder:
-
-    cd /home/akulkrishna/Downloads/CN/cnproject
+Binaries produced:
+    bin/server   ← central monitoring server
+    bin/client   ← node agent (run on any machine on any network)
 
 
----------------------------------------------------------------------
+=====================================================================
+  SCENARIO A — Same LAN / same WiFi (or same machine)
+=====================================================================
 
-STEP 3: START THE SERVER  (Terminal 1)
-----------------------------------------
-Run this FIRST, before starting any clients:
+STEP A1: Find the server machine's LAN IP
+------------------------------------------
+On the server machine run:
 
+    ip addr show           (Linux)
+    ifconfig               (macOS / older Linux)
+
+Look for an address like  192.168.x.x  or  10.x.x.x  under your
+WiFi interface (usually wlan0, wlp2s0, en0, etc.).  Call it SERVER_IP.
+
+STEP A2: Open firewall on the server machine
+---------------------------------------------
+    sudo ufw allow 9090/udp        (Ubuntu/Debian)
+    sudo firewall-cmd --add-port=9090/udp --permanent  (Fedora/RHEL)
+    sudo firewall-cmd --reload
+
+On macOS the default firewall allows outbound UDP — usually no action needed.
+
+STEP A3: Start the server  (Terminal on server machine)
+--------------------------------------------------------
     ./bin/server 9090
 
 You will see:
     [server] Bound to UDP port 9090 – waiting for events...
 
-Once clients connect, the screen will refresh live showing:
-  - Active nodes table  (Received / Missing / LastSeq per node)
-  - Scrolling event log (timestamp | node | event type | severity)
+STEP A4: Start clients  (Terminal on any machine on the same LAN)
+------------------------------------------------------------------
+Replace 192.168.1.42 with the real SERVER_IP from Step A1.
+
+    ./bin/client 192.168.1.42 9090 nodeA
+    ./bin/client 192.168.1.42 9090 nodeB   (in another terminal)
+
+Each client line will show:
+    [nodeA] cycle=1  cpu=12.3%  rtt=4.2ms  loss=0%  link=up
+    [nodeA] cycle=1 — network and CPU healthy, nothing to report
+
+or when a threshold is crossed:
+    [nodeA] cycle=3  cpu=82.1%  rtt=4.0ms  loss=0%  link=up
+    [nodeA] cycle=3 seq=1    evt=4  sev=3 SENT — CPU busy 82.1% (thr 75%)
 
 
----------------------------------------------------------------------
+=====================================================================
+  SCENARIO B — Different WiFi networks (e.g. client at home,
+                server at lab / hostel / different router)
+=====================================================================
 
-STEP 4: START NODE A  (Terminal 2)
-------------------------------------
-    ./bin/client 127.0.0.1 9090 nodeA
+You need the server to be reachable from the open internet.
+Two options:
 
-Each line printed is one of:
-    SENT           → event successfully sent to server
-    FILTERED       → duplicate event suppressed (edge filtering)
-    SIMULATED LOSS → packet randomly dropped (10% chance, models UDP loss)
+──────────────────────────────────────────────────────────────────
+Option B1 — Port-forward on the server's router  (easiest)
+──────────────────────────────────────────────────────────────────
+1. On the server machine, find its LAN IP (see Step A1).
+   Example: 192.168.1.42
+
+2. Log into the server machine's WiFi router admin page
+   (usually http://192.168.0.1 or http://192.168.1.1).
+
+3. Add a port forwarding rule:
+     Protocol : UDP
+     External port : 9090
+     Internal IP   : 192.168.1.42   (your server machine's LAN IP)
+     Internal port : 9090
+
+4. Find the router's PUBLIC (WAN) IP:
+     curl ifconfig.me          (run this on the server machine)
+   Example result: 203.0.113.55  ← this is what clients use
+
+5. Start the server as usual:
+     ./bin/server 9090
+
+6. Start clients on the REMOTE machine (different WiFi):
+     ./bin/client 203.0.113.55 9090 nodeA
+                  ^^^^^^^^^^^^
+                  Use the PUBLIC IP from step 4, NOT 127.0.0.1
+
+──────────────────────────────────────────────────────────────────
+Option B2 — Use a cloud VM or VPS (most reliable)
+──────────────────────────────────────────────────────────────────
+Spin up any free-tier VM (AWS EC2, Google Cloud, Oracle Free Tier).
+
+1. On the VM:
+     sudo ufw allow 9090/udp
+     ./bin/server 9090
+
+2. Note the VM's public IP from the cloud console.
+   Example: 34.100.200.50
+
+3. Clients anywhere in the world:
+     ./bin/client 34.100.200.50 9090 nodeA
+
+──────────────────────────────────────────────────────────────────
+Option B3 — ngrok UDP tunnel  (quick demo, no router access needed)
+──────────────────────────────────────────────────────────────────
+Install ngrok (https://ngrok.com), then on the server machine:
+
+    ngrok udp 9090
+
+ngrok prints something like:
+    Forwarding  udp://0.tcp.ngrok.io:12345 -> localhost:9090
+
+Start the server:
+    ./bin/server 9090
+
+Clients use the ngrok address:
+    ./bin/client 0.tcp.ngrok.io 12345 nodeA
+    (Note: use the ngrok hostname and the ngrok port, not 9090)
 
 
----------------------------------------------------------------------
+=====================================================================
+  HOW REAL EVENT DETECTION WORKS
+=====================================================================
 
-STEP 5: START NODE B  (Terminal 3)
-------------------------------------
-    ./bin/client 127.0.0.1 9090 nodeB
+The new client.c detects REAL events every cycle:
 
+  EVT_LINK_FAILURE  — reads /sys/class/net/*/operstate
+                      fires if any non-loopback NIC is "down"
 
----------------------------------------------------------------------
+  EVT_PACKET_LOSS   — runs: ping -c 5 -W 1 <server_ip>
+                      fires if loss% >= LOSS_THRESHOLD_PCT (default 10%)
 
-STEP 6: START NODE C  (Terminal 4)
-------------------------------------
-    ./bin/client 127.0.0.1 9090 nodeC
+  EVT_HIGH_LATENCY  — same ping probe
+                      fires if avg RTT >= LATENCY_THRESHOLD_MS (default 150ms)
 
+  EVT_CPU_OVERLOAD  — reads /proc/stat delta between cycles
+                      fires if CPU busy% >= CPU_THRESHOLD (default 75%)
 
----------------------------------------------------------------------
+To force events for testing:
+  High CPU   : stress --cpu 4 --timeout 30      (install: sudo apt install stress)
+  High loss  : sudo tc qdisc add dev eth0 root netem loss 20%
+  Remove tc  : sudo tc qdisc del dev eth0 root
+  Link down  : sudo ip link set wlan0 down       (WARNING: cuts your own WiFi)
 
-STEP 7: WATCH THE SERVER DASHBOARD
--------------------------------------
-Switch back to Terminal 1.  The dashboard refreshes on every event:
-
-    ╔══════════════════════════════════════════════════════════╗
-    ║      Network Event Monitoring Server  (UDP / POSIX)      ║
-    ╚══════════════════════════════════════════════════════════╝
-
-     Active nodes: 3
-
-     Node            Received    Missing     LastSeq
-     ------------------------------------------------------
-     nodeA           12          1           13
-     nodeB           10          0           11
-     nodeC           11          2           13
-
-     Recent Events (last 128):
-     ------------------------------------------------------
-     16:40:01 | seq=1  | nodeA  | LINK_FAILURE | sev=3 | Link failure detected
-     16:40:01 | seq=1  | nodeB  | PACKET_LOSS  | sev=2 | Packet loss alert
-     ...
-
-  - Missing > 0 means the server detected dropped UDP packets via seq gaps.
-  - Events from all 3 nodes appear interleaved in the log.
+Tunable constants in client.c (top of file):
+  CPU_THRESHOLD        75.0    (% CPU busy)
+  LATENCY_THRESHOLD_MS 150.0   (ms avg RTT)
+  LOSS_THRESHOLD_PCT   10.0    (% packet loss)
+  PING_COUNT           5       (pings per probe)
+  DUPLICATE_WINDOW     3       (suppress same event for N cycles)
+  EVENT_INTERVAL_MS    3000    (ms between sampling cycles)
 
 
----------------------------------------------------------------------
+=====================================================================
+  TROUBLESHOOTING
+=====================================================================
 
-STEP 8: STOP EVERYTHING
--------------------------
-Press  Ctrl+C  in each terminal (clients first, then server).
+Problem : Clients send nothing / "network healthy" every cycle
+Fix     : Lower the thresholds in client.c, or use the stress/tc
+          commands above to artificially trigger events.
 
-Or to kill everything at once from any terminal:
-    pkill -f "bin/server"; pkill -f "bin/client"
-
-
----------------------------------------------------------------------
-
-TROUBLESHOOTING
-----------------
-Problem : "./bin/server: bind: Address already in use"
-Fix     : A previous server is still running. Kill it:
-              pkill -f "bin/server"
-          Then restart ./bin/server 9090
-
-Problem : "make: Nothing to be done for 'all'"
-Fix     : Run  make clean && make  to force a full rebuild.
-
-Problem : Client terminal shows nothing / exits immediately
-Fix     : Make sure you typed  ./bin/client  (with ./) not  /bin/client
+Problem : "ping: unknown host" in client output
+Fix     : The server_ip argument is wrong or unreachable.
+          Verify with:  ping <server_ip>   from the client machine.
 
 Problem : Server shows no events even after clients start
-Fix     : Confirm server started BEFORE clients, and both use port 9090.
+Fix     : Check firewall rules on server machine (Step A2).
+          Verify with:  nc -u <server_ip> 9090   from client side.
+
+Problem : "./bin/server: bind: Address already in use"
+Fix     : pkill -f "bin/server"   then restart.
+
+Problem : Client exits immediately
+Fix     : Use ./bin/client (with ./) not /bin/client.
 
 =====================================================================

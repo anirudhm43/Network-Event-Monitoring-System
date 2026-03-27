@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Network Event Monitor</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:       #0d1117;
+  --surface:  #161b22;
+  --surface2: #1c2128;
+  --border:   #30363d;
+  --border2:  #21262d;
+  --text:     #e6edf3;
+  --muted:    #8b949e;
+  --blue:     #58a6ff;
+  --green:    #3fb950;
+  --red:      #f85149;
+  --orange:   #ffa657;
+  --yellow:   #e3b341;
+  --purple:   #d2a8ff;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* ── Header ─────────────────────────────────────────────────────────── */
+.header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 0.875rem 2rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.pulse-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--green);
+  flex-shrink: 0;
+  animation: pulse 2s ease-in-out infinite;
+}
+.pulse-dot.stale { background: var(--red); animation: none; }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(63, 185, 80, 0.4); }
+  50%       { opacity: 0.8; box-shadow: 0 0 0 5px rgba(63, 185, 80, 0); }
+}
+
+.header-title {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+
+.header-sub {
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-family: 'SF Mono', 'Fira Code', monospace;
+}
+
+.status-pill {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+  background: var(--surface2);
+  border: 1px solid var(--border2);
+  border-radius: 20px;
+  padding: 0.3rem 0.75rem;
+}
+
+/* ── Layout ──────────────────────────────────────────────────────────── */
+.main {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 1.5rem 2rem;
+}
+
+/* ── Summary cards ───────────────────────────────────────────────────── */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1.25rem 1.5rem;
+  position: relative;
+  overflow: hidden;
+}
+
+.card::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 2px;
+  background: var(--accent, var(--blue));
+  border-radius: 10px 10px 0 0;
+}
+.card.red-accent::before   { --accent: var(--red); }
+.card.green-accent::before { --accent: var(--green); }
+
+.card-label {
+  font-size: 0.7rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 500;
+  margin-bottom: 0.6rem;
+}
+
+.card-value {
+  font-size: 2.25rem;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+.card-value.danger { color: var(--red); }
+
+.card-sub {
+  font-size: 0.7rem;
+  color: var(--muted);
+  margin-top: 0.35rem;
+}
+
+/* ── Section containers ──────────────────────────────────────────────── */
+.section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin-bottom: 1.25rem;
+  overflow: hidden;
+}
+
+.section-header {
+  padding: 0.7rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.section-title {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.section-badge {
+  font-size: 0.68rem;
+  color: var(--muted);
+  background: var(--surface2);
+  border: 1px solid var(--border2);
+  border-radius: 10px;
+  padding: 0.15rem 0.55rem;
+}
+
+/* ── Table ───────────────────────────────────────────────────────────── */
+.table-wrap { overflow-x: auto; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+thead th {
+  text-align: left;
+  padding: 0.55rem 1.25rem;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+tbody td {
+  padding: 0.6rem 1.25rem;
+  border-bottom: 1px solid var(--border2);
+  color: #c9d1d9;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.82rem;
+}
+
+tbody tr:last-child td { border-bottom: none; }
+tbody tr:hover td { background: var(--surface2); }
+
+td.node-name {
+  color: var(--blue);
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+td.ok-val   { color: var(--green); font-weight: 500; }
+td.warn-val { color: var(--red);   font-weight: 500; }
+
+/* ── Loss bar ────────────────────────────────────────────────────────── */
+.loss-bar-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.loss-bar-bg {
+  flex: 1;
+  max-width: 80px;
+  height: 5px;
+  background: var(--border);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.loss-bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--green);
+  transition: width 0.4s ease;
+}
+.loss-bar-fill.medium { background: var(--yellow); }
+.loss-bar-fill.high   { background: var(--red); }
+
+/* ── Event feed ──────────────────────────────────────────────────────── */
+.events-scroll {
+  max-height: 500px;
+  overflow-y: auto;
+}
+
+.event-row {
+  display: grid;
+  grid-template-columns: 72px 55px 110px 145px 42px 1fr;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.5rem 1.25rem;
+  border-bottom: 1px solid var(--border2);
+  font-size: 0.78rem;
+  transition: background 0.1s;
+}
+.event-row:last-child { border-bottom: none; }
+.event-row:hover { background: var(--surface2); }
+
+.ev-time { color: var(--muted); font-family: monospace; font-size: 0.75rem; }
+.ev-seq  { color: var(--muted); font-family: monospace; font-size: 0.72rem; }
+.ev-node { color: var(--blue);  font-family: monospace; font-size: 0.78rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev-sev  { display: flex; align-items: center; gap: 4px; }
+.ev-info { color: var(--muted); font-size: 0.73rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── Event type badges ───────────────────────────────────────────────── */
+.badge {
+  display: inline-block;
+  padding: 0.18em 0.55em;
+  border-radius: 4px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+}
+.badge-LINK_FAILURE { background: rgba(248,81,73,0.15);  color: #ff7b72; border: 1px solid rgba(248,81,73,0.3); }
+.badge-HIGH_LATENCY { background: rgba(255,166,87,0.15); color: #ffa657; border: 1px solid rgba(255,166,87,0.3); }
+.badge-PACKET_LOSS  { background: rgba(227,179,65,0.15); color: #e3b341; border: 1px solid rgba(227,179,65,0.3); }
+.badge-CPU_OVERLOAD { background: rgba(210,168,255,0.15);color: #d2a8ff; border: 1px solid rgba(210,168,255,0.3);}
+.badge-UNKNOWN      { background: rgba(139,148,158,0.15);color: #8b949e; border: 1px solid rgba(139,148,158,0.3);}
+
+/* ── Severity dot ────────────────────────────────────────────────────── */
+.sev-dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.sev-1, .sev-2 { background: var(--green); }
+.sev-3         { background: var(--yellow); }
+.sev-4         { background: var(--orange); }
+.sev-5         { background: var(--red); box-shadow: 0 0 4px var(--red); }
+
+/* ── Empty states ────────────────────────────────────────────────────── */
+.empty {
+  text-align: center;
+  padding: 2.5rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.empty-icon { font-size: 1.5rem; margin-bottom: 0.5rem; opacity: 0.5; }
+
+/* ── Scrollbar ───────────────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #444c56; }
+
+/* ── Responsive ──────────────────────────────────────────────────────── */
+@media (max-width: 700px) {
+  .cards { grid-template-columns: 1fr; }
+  .event-row { grid-template-columns: 60px 1fr 120px; }
+  .ev-seq, .ev-sev { display: none; }
+  .main { padding: 1rem; }
+  .header { padding: 0.75rem 1rem; }
+}
+</style>
+</head>
+<body>
+
+<header class="header">
+  <div class="header-left">
+    <div class="pulse-dot" id="pulse-dot"></div>
+    <div>
+      <div class="header-title">Network Event Monitor</div>
+      <div class="header-sub">UDP Monitoring System &nbsp;·&nbsp; Live Dashboard</div>
+    </div>
+  </div>
+  <div class="status-pill" id="status-pill">
+    <span id="status-text">Connecting…</span>
+  </div>
+</header>
+
+<div class="main">
+
+  <!-- Summary cards -->
+  <div class="cards">
+    <div class="card green-accent">
+      <div class="card-label">Active Nodes</div>
+      <div class="card-value" id="node-count">—</div>
+      <div class="card-sub" id="node-sub">Waiting for connections…</div>
+    </div>
+    <div class="card">
+      <div class="card-label">Total Events Received</div>
+      <div class="card-value" id="total-received">—</div>
+      <div class="card-sub">Across all nodes</div>
+    </div>
+    <div class="card red-accent">
+      <div class="card-label">Missing Packets</div>
+      <div class="card-value" id="total-missing">—</div>
+      <div class="card-sub" id="missing-sub">Detected via sequence gaps</div>
+    </div>
+  </div>
+
+  <!-- Nodes table -->
+  <div class="section">
+    <div class="section-header">
+      <span class="section-title">Active Nodes</span>
+      <span class="section-badge" id="node-count-badge">0 nodes</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Node ID</th>
+            <th>Received</th>
+            <th>Missing</th>
+            <th>Packet Loss</th>
+            <th>Last Seq</th>
+          </tr>
+        </thead>
+        <tbody id="nodes-body">
+          <tr><td colspan="5"><div class="empty"><div class="empty-icon">📡</div>Waiting for nodes to connect…</div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Live events feed -->
+  <div class="section">
+    <div class="section-header">
+      <span class="section-title">Live Event Feed</span>
+      <span class="section-badge" id="event-count-badge">0 events</span>
+    </div>
+    <!-- Column headers -->
+    <div class="event-row" style="border-bottom:1px solid var(--border);padding-top:0.4rem;padding-bottom:0.4rem;cursor:default;">
+      <span style="font-size:0.65rem;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.05em;">Time</span>
+      <span style="font-size:0.65rem;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.05em;">Seq</span>
+      <span style="font-size:0.65rem;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.05em;">Node</span>
+      <span style="font-size:0.65rem;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.05em;">Event Type</span>
+      <span style="font-size:0.65rem;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.05em;">Sev</span>
+      <span style="font-size:0.65rem;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.05em;">Info</span>
+    </div>
+    <div class="events-scroll" id="events-list">
+      <div class="empty"><div class="empty-icon">🔍</div>No events yet — start client nodes to see data here</div>
+    </div>
+  </div>
+
+</div><!-- .main -->
+
+<script>
+'use strict';
+
+let lastUpdateTs = null;
+let failStreak   = 0;
+let eventCount   = 0;
+
+/* ── Helpers ── */
+function esc(str) {
+  return String(str)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function badgeCls(type) {
+  const known = ['LINK_FAILURE','HIGH_LATENCY','PACKET_LOSS','CPU_OVERLOAD'];
+  return 'badge ' + (known.includes(type) ? 'badge-'+type : 'badge-UNKNOWN');
+}
+
+function sevDot(s) {
+  const cls = s <= 2 ? 'sev-1' : s === 3 ? 'sev-3' : s === 4 ? 'sev-4' : 'sev-5';
+  return `<span class="sev-dot ${cls}"></span>${s}`;
+}
+
+function lossBarHtml(pct) {
+  const cls = pct > 10 ? 'high' : pct > 3 ? 'medium' : '';
+  const w   = Math.min(pct, 100).toFixed(1);
+  return `<div class="loss-bar-wrap">
+    <div class="loss-bar-bg"><div class="loss-bar-fill ${cls}" style="width:${w}%"></div></div>
+    <span class="${pct > 5 ? 'warn-val' : ''}">${pct.toFixed(1)}%</span>
+  </div>`;
+}
+
+/* ── Render nodes table ── */
+function renderNodes(nodes) {
+  const tbody = document.getElementById('nodes-body');
+  if (!nodes || nodes.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5"><div class="empty"><div class="empty-icon">📡</div>Waiting for nodes to connect…</div></td></tr>';
+    return;
+  }
+  document.getElementById('node-count-badge').textContent = nodes.length + ' node' + (nodes.length !== 1 ? 's' : '');
+  tbody.innerHTML = nodes.map(n => {
+    const mc = n.missing > 0 ? 'warn-val' : 'ok-val';
+    return `<tr>
+      <td class="node-name">${esc(n.node_id)}</td>
+      <td>${n.received.toLocaleString()}</td>
+      <td class="${mc}">${n.missing.toLocaleString()}</td>
+      <td>${lossBarHtml(n.loss_pct)}</td>
+      <td>${n.last_seq}</td>
+    </tr>`;
+  }).join('');
+}
+
+/* ── Render events feed ── */
+function renderEvents(events) {
+  const list = document.getElementById('events-list');
+  if (!events || events.length === 0) {
+    list.innerHTML = '<div class="empty"><div class="empty-icon">🔍</div>No events yet — start client nodes to see data here</div>';
+    return;
+  }
+
+  // Reverse for newest-first, cap at 80
+  const rows = [...events].reverse().slice(0, 80);
+  eventCount = events.length;
+  document.getElementById('event-count-badge').textContent = events.length + ' event' + (events.length !== 1 ? 's' : '');
+
+  list.innerHTML = rows.map(e => `
+    <div class="event-row">
+      <span class="ev-time">${esc(e.time)}</span>
+      <span class="ev-seq">#${e.seq}</span>
+      <span class="ev-node">${esc(e.node_id)}</span>
+      <span><span class="${badgeCls(e.type)}">${esc(e.type)}</span></span>
+      <span class="ev-sev">${sevDot(e.severity)}</span>
+      <span class="ev-info" title="${esc(e.info)}">${esc(e.info)}</span>
+    </div>`
+  ).join('');
+}
+
+/* ── Main refresh ── */
+async function refresh() {
+  try {
+    const res  = await fetch('/api/stats');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+
+    /* Summary cards */
+    document.getElementById('node-count').textContent    = data.node_count;
+    document.getElementById('total-received').textContent = data.total_received.toLocaleString();
+
+    const missEl = document.getElementById('total-missing');
+    missEl.textContent = data.total_missing.toLocaleString();
+    missEl.className   = 'card-value' + (data.total_missing > 0 ? ' danger' : '');
+
+    const nc = data.node_count;
+    document.getElementById('node-sub').textContent =
+      nc === 0 ? 'No nodes connected yet' :
+      nc === 1 ? '1 node reporting' :
+      nc + ' nodes reporting';
+
+    renderNodes(data.nodes);
+    renderEvents(data.events);
+
+    /* Status */
+    lastUpdateTs = Date.now();
+    failStreak   = 0;
+    document.getElementById('pulse-dot').className = 'pulse-dot';
+    document.getElementById('status-text').textContent = 'Live — updated just now';
+
+  } catch (e) {
+    failStreak++;
+    document.getElementById('pulse-dot').className = 'pulse-dot stale';
+    document.getElementById('status-text').textContent =
+      'Cannot reach server — retry #' + failStreak;
+  }
+}
+
+/* ── "X seconds ago" ticker ── */
+setInterval(() => {
+  if (!lastUpdateTs) return;
+  const s = Math.round((Date.now() - lastUpdateTs) / 1000);
+  if (s >= 3)
+    document.getElementById('status-text').textContent =
+      'Last updated ' + s + 's ago';
+}, 1000);
+
+setInterval(refresh, 2000);
+refresh();
+</script>
+</body>
+</html>
