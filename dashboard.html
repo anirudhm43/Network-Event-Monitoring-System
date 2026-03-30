@@ -83,12 +83,17 @@ body {
   display: flex;
   align-items: center;
   gap: 0.4rem;
+  flex-wrap: wrap;
   font-size: 0.75rem;
   color: var(--muted);
   background: var(--surface2);
   border: 1px solid var(--border2);
   border-radius: 20px;
   padding: 0.3rem 0.75rem;
+}
+
+.status-sep {
+  opacity: 0.5;
 }
 
 /* ── Layout ──────────────────────────────────────────────────────────── */
@@ -338,6 +343,8 @@ td.warn-val { color: var(--red);   font-weight: 500; }
   </div>
   <div class="status-pill" id="status-pill">
     <span id="status-text">Connecting…</span>
+    <span class="status-sep">•</span>
+    <span id="poll-text">Last poll: --</span>
   </div>
 </header>
 
@@ -412,8 +419,10 @@ td.warn-val { color: var(--red);   font-weight: 500; }
 'use strict';
 
 let lastUpdateTs = null;
+let lastPollTs   = null;
 let failStreak   = 0;
 let eventCount   = 0;
+let pollCount    = 0;
 
 /* ── Helpers ── */
 function esc(str) {
@@ -439,6 +448,23 @@ function lossBarHtml(pct) {
     <div class="loss-bar-bg"><div class="loss-bar-fill ${cls}" style="width:${w}%"></div></div>
     <span class="${pct > 5 ? 'warn-val' : ''}">${pct.toFixed(1)}%</span>
   </div>`;
+}
+
+function fmtTime(ts) {
+  if (!ts) return '--';
+  const d = new Date(ts);
+  return d.toLocaleTimeString();
+}
+
+function updatePollText() {
+  const el = document.getElementById('poll-text');
+  if (!el) return;
+  const age = lastPollTs ? Math.max(0, Math.round((Date.now() - lastPollTs) / 1000)) : null;
+  if (age === null) {
+    el.textContent = 'Last poll: --';
+    return;
+  }
+  el.textContent = `Last poll: ${fmtTime(lastPollTs)} (${age}s ago, #${pollCount})`;
 }
 
 /* ── Render nodes table ── */
@@ -488,6 +514,10 @@ function renderEvents(events) {
 
 /* ── Main refresh ── */
 async function refresh() {
+  lastPollTs = Date.now();
+  pollCount++;
+  updatePollText();
+
   try {
     const res  = await fetch('/api/stats');
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -531,6 +561,8 @@ setInterval(() => {
   if (s >= 3)
     document.getElementById('status-text').textContent =
       'Last updated ' + s + 's ago';
+
+  updatePollText();
 }, 1000);
 
 setInterval(refresh, 2000);

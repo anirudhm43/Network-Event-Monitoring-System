@@ -34,6 +34,6 @@ $(BIN_DIR)/client: $(SRC_DIR)/client.c $(SRC_DIR)/common.h | $(BIN_DIR)
 	$(CC) $(CFLAGS) -o $@ $(SRC_DIR)/client.c
 
 clean:
-	rm -rf $(BIN_DIR)
+	rm -f $(BIN_DIR)/server $(BIN_DIR)/client
 
 .PHONY: all clean
